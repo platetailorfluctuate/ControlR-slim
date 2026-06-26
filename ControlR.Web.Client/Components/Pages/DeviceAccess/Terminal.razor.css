@@ -1,0 +1,19 @@
+﻿.terminal-grid {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  row-gap: 10px;
+  overflow: hidden;
+  height: calc(100% - .5rem);
+  border-radius: 10px;
+  padding: 1rem;
+  background-color: var(--mud-palette-background);
+}
+
+.terminal-output-container {
+  overflow: auto;
+  height: 100%;
+  unicode-bidi: embed;
+  font-family: monospace;
+  white-space: pre;
+}

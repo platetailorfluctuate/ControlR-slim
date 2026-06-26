@@ -1,0 +1,355 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Agent (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/ControlR.Agent/bin/Debug/net10.0/ControlR.Agent.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/ControlR.Agent",
+      "launchSettingsProfile": "Run",
+      "stopAtEntry": false,
+      "console": "internalConsole"
+    },
+    {
+      "name": "DesktopClient (dotnet launch)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "${workspaceFolder}/ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+        "--launch-profile",
+        "Run"
+      ],
+      "windows": {
+        "args": [
+          "run",
+          "--project",
+          "${workspaceFolder}/ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+          "--framework",
+          "net10.0-windows8.0",
+          "--runtime",
+          "win-x64",
+          "--launch-profile",
+          "Run"
+        ]
+      },
+      "osx": {
+        "args": [
+          "run",
+          "--project",
+          "${workspaceFolder}/ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+          "--framework",
+          "net10.0-macos",
+          "--runtime",
+          "osx-arm64",
+          "--launch-profile",
+          "Run"
+        ]
+      },
+      "cwd": "${workspaceFolder}/ControlR.DesktopClient",
+      "stopAtEntry": false,
+      "console": "internalConsole"
+    },
+    {
+      "name": "DesktopClient (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/ControlR.DesktopClient/bin/Debug/net10.0/ControlR.DesktopClient.dll",
+      "args": [],
+      "osx": {
+        "preLaunchTask": "build desktopclient mac",
+        "program": "dotnet",
+        "args": [
+          "exec",
+          "${workspaceFolder}/ControlR.DesktopClient/bin/Debug/net10.0-macos/osx-arm64/ControlR.DesktopClient.dll",
+          "--instance-id",
+          "localhost"
+        ],
+        "env": {
+          "DOTNET_ENVIRONMENT": "Development",
+          "Logging__LogLevel__Default": "Debug",
+          "Serilog__MinimumLevel__Default": "Debug"
+        }
+      },
+      "linux": {
+        "program": "${workspaceFolder}/ControlR.DesktopClient/bin/Debug/net10.0/ControlR.DesktopClient.dll",
+      },
+      "windows": {
+        "program": "${workspaceFolder}/ControlR.DesktopClient/bin/Debug/net10.0-windows8.0/ControlR.DesktopClient.dll"
+      },
+      "cwd": "${workspaceFolder}/ControlR.DesktopClient",
+      "launchSettingsProfile": "Run",
+      "stopAtEntry": false,
+      "console": "internalConsole"
+    },
+    {
+      "name": "Server (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/ControlR.Web.Server/bin/Debug/net10.0/ControlR.Web.Server.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/ControlR.Web.Server",
+      "launchSettingsProfile": "https",
+      "stopAtEntry": false,
+      "console": "internalConsole"
+    },
+    {
+      "name": "Agent (Hot Reload)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "dotnet",
+      "args": [
+        "watch",
+        "run",
+        "--project",
+        "${workspaceFolder}/ControlR.Agent/ControlR.Agent.csproj",
+        "--launch-profile",
+        "Run"
+      ],
+      "cwd": "${workspaceFolder}/ControlR.Agent",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "linux": {
+        "postDebugTask": "kill agent"
+      }
+    },
+    {
+      "name": "ViewerExample (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/Examples/ControlR.AvaloniaViewerExample/bin/Debug/net10.0/ControlR.AvaloniaViewerExample.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/Examples/ControlR.AvaloniaViewerExample",
+      "launchSettingsProfile": "Run",
+      "stopAtEntry": false,
+      "console": "internalConsole"
+    },
+    {
+      "name": "DesktopClient (Hot Reload)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "dotnet",
+      "args": [
+        "watch",
+        "run",
+        "--project",
+        "${workspaceFolder}/ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+        "--launch-profile",
+        "Run"
+      ],
+      "windows": {
+        "args": [
+          "watch",
+          "run",
+          "--project",
+          "${workspaceFolder}/ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+          "--framework",
+          "net10.0-windows8.0",
+          "--runtime",
+          "win-x64",
+          "--launch-profile",
+          "Run"
+        ]
+      },
+      "osx": {
+        "args": [
+          "watch",
+          "run",
+          "--project",
+          "${workspaceFolder}/ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+          "--framework",
+          "net10.0-macos",
+          "--runtime",
+          "osx-arm64",
+          "-p:_CanOutputAppBundle=false",
+          "-p:GenerateDependencyFile=true",
+          "-p:GenerateRuntimeConfigurationFiles=true",
+          "--launch-profile",
+          "Run"
+        ]
+      },
+      "linux": {
+        "postDebugTask": "kill desktopclient",
+        "args": [
+          "watch",
+          "run",
+          "--project",
+          "${workspaceFolder}/ControlR.DesktopClient/ControlR.DesktopClient.csproj",
+          "--framework",
+          "net10.0",
+          "--runtime",
+          "linux-x64",
+          "--launch-profile",
+          "Run"
+        ]
+      },
+      "cwd": "${workspaceFolder}/ControlR.DesktopClient",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "env": {
+        "GST_DEBUG": "3",
+        "GST_DEBUG_FILE": "${workspaceFolder}/.logs/gstreamer.log",
+        "GST_DEBUG_NO_COLOR": "1"
+      },
+    },
+    {
+      "name": "Server (Hot Reload)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "dotnet",
+      "args": [
+        "watch",
+        "run",
+        "--project",
+        "${workspaceFolder}/ControlR.Web.Server/ControlR.Web.Server.csproj",
+        "--launch-profile",
+        "https"
+      ],
+      "cwd": "${workspaceFolder}/ControlR.Web.Server",
+      "stopAtEntry": false,
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https?:\\/\\/\\S+)"
+      },
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "console": "internalConsole",
+      "linux": {
+        "postDebugTask": "kill server"
+      }
+    },
+    {
+      "name": "Server (wasm debug)",
+      "type": "blazorwasm",
+      "request": "launch",
+      "browser": "chrome",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "hosted": true,
+      "program": "${workspaceFolder}/ControlR.Web.Server/bin/Debug/net10.0/ControlR.Web.Server.dll",
+      "cwd": "${workspaceFolder}/ControlR.Web.Server",
+    },
+    {
+      "name": "LoadTester",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/Tests/ControlR.Agent.LoadTester/bin/Debug/net10.0/ControlR.Agent.LoadTester.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/Tests/ControlR.Agent.LoadTester",
+      "stopAtEntry": false,
+      "console": "internalConsole"
+    },
+    {
+      "name": "DesktopClient (GST Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/ControlR.DesktopClient/bin/Debug/net10.0/ControlR.DesktopClient.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/ControlR.DesktopClient",
+      "launchSettingsProfile": "Run",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "env": {
+        "GST_DEBUG": "*:3,pipewiresrc:6,appsink:6,caps:6",
+        "GST_DEBUG_FILE": "${workspaceFolder}/.logs/gstreamer.log",
+        "GST_DEBUG_NO_COLOR": "1"
+      }
+    },
+  ],
+  "compounds": [
+    {
+      "name": "Full Stack (Debug)",
+      "preLaunchTask": "build + compose",
+      "configurations": [
+        "Server (Debug)",
+        "Agent (Debug)",
+        "DesktopClient (Debug)"
+      ],
+      "stopAll": true,
+      "presentation": {
+        "hidden": false,
+        "group": "Compounds",
+        "order": 1
+      }
+    },
+    {
+      "name": "Full Stack (Hot Reload)",
+      "preLaunchTask": "build + compose",
+      "configurations": [
+        "Server (Hot Reload)",
+        "Agent (Hot Reload)",
+        "DesktopClient (Hot Reload)"
+      ],
+      "stopAll": true,
+      "presentation": {
+        "hidden": false,
+        "group": "Compounds",
+        "order": 2,
+      }
+    },
+    {
+      "name": "Full Stack (wasm debug)",
+      "preLaunchTask": "build + compose",
+      "configurations": [
+        "Server (wasm debug)",
+        "Agent (Debug)",
+        "DesktopClient (Debug)"
+      ],
+      "stopAll": true,
+      "presentation": {
+        "hidden": false,
+        "group": "Compounds",
+        "order": 3
+      }
+    },
+    {
+      "name": "Viewer Full Stack (Debug)",
+      "preLaunchTask": "build + compose",
+      "configurations": [
+        "Server (Debug)",
+        "Agent (Debug)",
+        "DesktopClient (Debug)",
+        "ViewerExample (Debug)"
+      ],
+      "stopAll": true,
+      "presentation": {
+        "hidden": false,
+        "group": "Compounds",
+        "order": 4
+      }
+    },
+    {
+      "name": "Load Test",
+      "preLaunchTask": "build + compose",
+      "configurations": [
+        "Server (Debug)",
+        "LoadTester"
+      ],
+      "stopAll": true,
+      "presentation": {
+        "hidden": false,
+        "group": "Compounds",
+        "order": 5
+      }
+    },
+    {
+      "name": "Backend",
+      "preLaunchTask": "build + compose",
+      "configurations": [
+        "Server (Debug)"
+      ],
+      "stopAll": true,
+      "presentation": {
+        "hidden": false,
+        "group": "Compounds",
+        "order": 6
+      }
+    }
+  ]
+}

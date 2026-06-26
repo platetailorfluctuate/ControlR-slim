@@ -1,0 +1,128 @@
+.dashboard-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.dashboard-title {
+  margin: 0;
+}
+
+.dashboard-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dashboard-search-container {
+  min-width: 360px;
+}
+
+::deep .dashboard-search {
+  width: 100%;
+  min-width: 360px;
+}
+
+.dashboard-toolbar-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  align-items: end;
+}
+
+.dashboard-scope-controls {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: stretch;
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.dashboard-tags-selector {
+  width: 100%;
+  min-width: 240px;
+  max-width: 420px;
+}
+
+.dashboard-toolbar-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.dashboard-pager-stats {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+@media (min-width: 600px) {
+  .dashboard-pager-stats {
+    justify-content: flex-end;
+  }
+}
+
+.dashboard-inline-alert {
+  margin-bottom: 0;
+}
+
+::deep .dashboard-checkbox {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .dashboard-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dashboard-header-actions {
+    width: 100%;
+  }
+
+  .dashboard-search-container {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  ::deep .dashboard-search {
+    min-width: 0;
+  }
+
+  .dashboard-tags-selector {
+    max-width: none;
+  }
+
+  .dashboard-toolbar-options {
+    width: 100%;
+  }
+}
+
+/*
+  Establishes a container query anchor scoped to the Dashboard's
+  actual content area (viewport minus sidebar).  Descendants can
+  use cqw units to size relative to this width regardless of how
+  deep they're nested (e.g. inside a MudDataGrid ChildRowContent).
+*/
+.dashboard-container {
+  container-type: inline-size;
+}
+
+/*
+  Constrain the child row content to the dashboard's content area width
+  (100cqw = 100% of the nearest ancestor container).  This prevents the
+  child row from inheriting the mud-table-cell's inflated size when the
+  data grid overflows horizontally.  DeviceOverviewGrid's container
+  queries then see a predictable width and fire correct breakpoints.
+*/
+.dashboard-child-row-wrapper {
+  width: 100cqw;
+  overflow-x: hidden;
+}

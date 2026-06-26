@@ -1,0 +1,104 @@
+﻿<div>
+  <MudDialog>
+    <TitleContent>
+      <MudText Typo="Typo.h5" Color="Color.Primary">
+        @Title
+      </MudText>
+      @if (!string.IsNullOrWhiteSpace(Subtitle))
+      {
+        <MudText Typo="Typo.subtitle1" Class="mt-2">
+          @Subtitle
+        </MudText>
+      }
+    </TitleContent>
+    <DialogContent>
+      <MudForm @ref="_form" @bind-IsValid="@_formIsValid">
+        <MudCard Elevation="0">
+          <MudCardContent>
+            <MudTextField T="string"
+                          @bind-Value="_input"
+                          @ref="_inputRef"
+                          Label="@InputLabel"
+                          HelperText="@InputHintText"
+                          Immediate="true"
+                          InputType="InputType.Text"
+                          OnKeyUp="InputKeyUp"
+                          Required />
+
+          </MudCardContent>
+          <MudCardActions Class="justify-end">
+            <MudButton ButtonType="ButtonType.Button"
+                       Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       Class="me-3"
+                       OnClick="Cancel">
+              Cancel
+            </MudButton>
+            <MudButton ButtonType="ButtonType.Button"
+                       Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       Disabled="!_formIsValid"
+                       OnClick="Submit">
+              Submit
+            </MudButton>
+          </MudCardActions>
+        </MudCard>
+      </MudForm>
+    </DialogContent>
+  </MudDialog>
+
+</div>
+
+@code {
+    private string? _input;
+    private bool _formIsValid;
+    private MudForm? _form;
+    private MudTextField<string> _inputRef = null!;
+
+    [CascadingParameter]
+    public required IMudDialogInstance MudDialog { get; init; }
+
+    [Parameter]
+    public string InputHintText { get; set; } = "Enter your response here.";
+
+    [Parameter]
+    public string InputLabel { get; set; } = "Response";
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    [Parameter]
+    public required string Title { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+      await base.OnAfterRenderAsync(firstRender);
+      if (firstRender)
+      {
+        // AutoFocus property causes it to blur and show red, for some reason.
+        await Task.Delay(100);
+        await _inputRef.FocusAsync();
+      }
+    }
+
+  private void Cancel()
+  {
+    MudDialog.Cancel();
+  }
+
+  private void InputKeyUp(KeyboardEventArgs args)
+  {
+    if (args.Key == "Enter")
+    {
+      Submit();
+    }
+  }
+
+  private void Submit()
+  {
+    if (_formIsValid)
+    {
+      MudDialog.Close(_input);
+    }
+  }
+}

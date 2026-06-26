@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+						 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						 xmlns:vm="using:ControlR.DesktopClient.ViewModels"
+						 xmlns:common="using:ControlR.DesktopClient.Common"
+						 xmlns:ctrlr="using:ControlR.Viewer.Avalonia"
+						 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+						 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+						 mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="650"
+						 x:Class="ControlR.DesktopClient.Views.RemoteViewerView"
+						 x:DataType="vm:IRemoteViewerViewModel">
+
+	<Grid>
+		<!-- Connection form -->
+		<ScrollViewer IsVisible="{Binding IsLoginVisible}"
+									VerticalScrollBarVisibility="Auto"
+									HorizontalScrollBarVisibility="Disabled">
+			<Border VerticalAlignment="Center"
+							HorizontalAlignment="Center"
+							Margin="24"
+							MaxWidth="480"
+							Padding="28"
+							Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+							CornerRadius="12">
+				<StackPanel Spacing="14">
+					<TextBlock Text="{x:Static common:Localization.RemoteControl}" Classes="h1 Primary" />
+
+					<TextBlock TextWrapping="Wrap"
+										 Text="{x:Static common:Localization.RemoteViewerDescription}" />
+
+					<TextBlock Text="{x:Static common:Localization.RemoteViewerServerUrlLabel}" />
+					<TextBox Text="{Binding ServerUrl}" Watermark="https://controlr.example.com" />
+
+					<TextBlock Text="{x:Static common:Localization.RemoteViewerDeviceIdLabel}" />
+					<TextBox Text="{Binding DeviceIdText}" />
+
+					<TextBlock Text="{x:Static common:Localization.RemoteViewerTokenLabel}" />
+					<TextBox Text="{Binding PersonalAccessToken}" PasswordChar="*" />
+
+					<TextBlock TextWrapping="Wrap"
+										 Foreground="{DynamicResource SystemControlErrorTextForegroundBrush}"
+										 Text="{Binding StatusMessage}" />
+
+					<Button Content="{x:Static common:Localization.Connect}"
+									MinWidth="140"
+									HorizontalAlignment="Left"
+									Command="{Binding ConnectCommand}" />
+				</StackPanel>
+			</Border>
+		</ScrollViewer>
+
+		<!-- Embedded viewer -->
+		<Grid IsVisible="{Binding IsViewerVisible}" RowDefinitions="Auto,*">
+			<Button Grid.Row="0"
+							Margin="8"
+							HorizontalAlignment="Left"
+							Content="{x:Static common:Localization.Disconnect}"
+							Command="{Binding DisconnectCommand}" />
+
+			<ctrlr:ControlrViewer Grid.Row="1"
+														x:Name="Viewer"
+														Options="{Binding ViewerOptions}"
+														Page="{Binding ActivePage}"
+														IsVisible="{Binding IsViewerVisible}" />
+		</Grid>
+	</Grid>
+</UserControl>

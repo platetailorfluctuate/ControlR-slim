@@ -1,0 +1,115 @@
+﻿<MudDialog>
+  <DialogContent>
+    <MudText Typo="Typo.subtitle1" Color="Color.Info" GutterBottom>
+      Sessions on @(Device.Dto.Name):
+    </MudText>
+
+    @if (Sessions.Length == 0)
+    {
+      <MudText Typo="Typo.body1" Color="Color.Warning">
+        No sessions available.
+      </MudText>
+      return;
+    }
+
+    @foreach (var session in Sessions)
+    {
+      <MudCard @key=session Class="mb-3" Outlined>
+        <MudCardContent Class="overflow-hidden">
+          <div class="session-card-grid">
+            <div>
+              <MudText Typo="Typo.subtitle1" Color="Color.Primary">
+                Session ID:
+              </MudText>
+            </div>
+            <div>
+              @(session.SystemSessionId)
+            </div>
+            <div>
+              <MudText Typo="Typo.subtitle1" Color="Color.Primary">
+                Process ID:
+              </MudText>
+            </div>
+            <div>
+              @(session.ProcessId)
+            </div>
+            <div>
+              <MudText Typo="Typo.subtitle1" Color="Color.Primary">
+                Session Name:
+              </MudText>
+            </div>
+            <div>
+              @(session.Name)
+            </div>
+            <div>
+              <MudText Typo="Typo.subtitle1" Color="Color.Primary">
+                User:
+              </MudText>
+            </div>
+            <div>
+              @(session.Username)
+            </div>
+          </div>
+        </MudCardContent>
+        <MudCardActions>
+          <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="@(_ => Submit(session))">
+            Connect
+          </MudButton>
+        </MudCardActions>
+      </MudCard>
+    }
+  </DialogContent>
+  <DialogActions>
+    <MudButton Color="Color.Info" Class="me-2" OnClick="@(_ => RefreshSessions())">
+      Refresh
+    </MudButton>
+    <MudButton Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
+  </DialogActions>
+</MudDialog>
+
+@code {
+
+  [CascadingParameter]
+  public required IMudDialogInstance MudDialog { get; set; }
+
+  [Parameter]
+  [EditorRequired]
+  public required DeviceViewModel Device { get; set; }
+
+  [Parameter]
+  [EditorRequired]
+  public DesktopSession[] Sessions { get; set; } = [];
+
+  [Inject]
+  public required IHubConnection<IViewerHub> ViewerHub { get; init; }
+
+  [Inject]
+  public required ILogger<DesktopSessionSelectDialog> Logger { get; init; }
+
+  [Inject]
+  public required ISnackbar Snackbar { get; init; }
+
+  private async Task RefreshSessions()
+  {
+    try
+    {
+      Sessions = await ViewerHub.Server.GetActiveDesktopSessions(Device.Id);
+      await InvokeAsync(StateHasChanged);
+    }
+    catch (Exception ex)
+    {
+      Logger.LogError(ex, "Failed to refresh desktop sessions for device {DeviceId}", Device.Id);
+      Snackbar.Add("Failed to refresh desktop sessions.", Severity.Error);
+    }
+  }
+
+  private void Cancel()
+  {
+    MudDialog.Cancel();
+  }
+
+  private void Submit(DesktopSession session)
+  {
+    MudDialog.Close(DialogResult.Ok(session));
+  }
+}

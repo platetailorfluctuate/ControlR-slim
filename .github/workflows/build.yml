@@ -1,0 +1,531 @@
+name: Build
+run-name: Build v${{ inputs.version || vars.CURRENT_VERSION }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      use_self_hosted_runners:
+        description: "Use self-hosted runners"
+        required: true
+        default: true
+        type: boolean
+
+      use_local_storage:
+        description: "Use local storage for artifacts"
+        required: false
+        default: true
+        type: boolean
+
+      retention_days_artifacts:
+        description: "Retention days for artifacts"
+        required: false
+        default: 1
+        type: number
+
+      version:
+        description: "Version number (leave empty for auto)"
+        required: false
+        default: ""
+        type: string
+
+      build_nugets:
+        description: "Build NuGet packages"
+        required: false
+        default: true
+        type: boolean
+
+      prerelease:
+        description: "Is prerelease?"
+        required: false
+        default: false
+        type: boolean
+
+      run_tests:
+        description: "Run tests"
+        required: false
+        default: false
+        type: boolean
+
+      customization_config_url:
+        description: "URL to JSON customization config (empty for default branding)"
+        required: false
+        default: ""
+        type: string
+
+env:
+  VERSION: ${{ inputs.version || vars.CURRENT_VERSION }}
+  RETENTION_DAYS_ARTIFACTS: ${{ inputs.retention_days_artifacts || 1 }}
+
+jobs:
+  set-version:
+    name: Increment Version
+    runs-on: ${{ inputs.use_self_hosted_runners && fromJson('["self-hosted","Linux"]') || fromJson('["ubuntu-latest"]') }}
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      version: ${{ steps.setver.outputs.version }}
+    env:
+      GH_TOKEN: ${{ secrets.GH_VARIABLES_PAT }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          clean: true
+          fetch-depth: 0
+
+      - name: Validate local storage configuration
+        uses: ./.github/actions/validate-local-storage
+        with:
+          use_local_storage: ${{ inputs.use_local_storage }}
+          artifact_host: ${{ vars.ARTIFACT_HOST }}
+          artifact_base_path: ${{ vars.ARTIFACT_BASE_PATH }}
+      - name: Set Next Version
+        id: setver
+        shell: pwsh
+        run: |
+          # Use supplied version if provided, otherwise fall back to the repo variable
+          if (-not $env:VERSION) {
+            Write-Error "VERSION is empty. Provide workflow input version or set CURRENT_VERSION repository variable."
+            exit 1
+          }
+
+          Write-Host "Using source version: $env:VERSION"
+          try {
+            $CurrentVersion = [System.Version]::Parse("$env:VERSION")
+          }
+          catch {
+            Write-Error "VERSION '$env:VERSION' is invalid. Expected numeric format like 1.2.3 or 1.2.3.0."
+            exit 1
+          }
+
+          if ($CurrentVersion.Revision -eq -1) { 
+            $CurrentVersion = [System.Version]::new($CurrentVersion.Major, $CurrentVersion.Minor, $CurrentVersion.Build, 0)
+          }
+            
+          Write-Host "Resolved current version: $CurrentVersion"
+          $NextVersion = "$($CurrentVersion.Major).$($CurrentVersion.Minor).$($CurrentVersion.Build + 1).0"
+          Write-Host "Next version will be: $NextVersion"
+          # Persist next version to GH Variables for future runs
+          if ($IsLinux) {
+            /usr/bin/gh variable set CURRENT_VERSION --body $NextVersion
+          }
+          else {
+            gh variable set CURRENT_VERSION --body $NextVersion
+          }
+          # Expose the current version as a step output for this run
+          echo "version=$CurrentVersion" >> $env:GITHUB_OUTPUT
+
+  run-tests:
+    name: Run Tests
+    needs: set-version
+    if: inputs.run_tests
+    uses: ./.github/workflows/run-tests.yml
+    with:
+      use_self_hosted_runners: ${{ inputs.use_self_hosted_runners }}
+
+  build-nugets:
+    name: Build NuGet Packages
+    needs: [set-version]
+    if: inputs.build_nugets
+    uses: ./.github/workflows/build-sign-pack-nugets.yml
+    with:
+      version: ${{ needs.set-version.outputs.version }}
+      retention-days: ${{ fromJson(inputs.retention_days_artifacts) }}
+      prerelease: ${{ inputs.prerelease }}
+      use_self_hosted_runners: ${{ inputs.use_self_hosted_runners }}
+      use_local_storage: ${{ inputs.use_local_storage }}
+    secrets: inherit
+    permissions:
+      id-token: write
+      contents: read
+
+  build-windows-binaries:
+    name: Windows Build (${{ matrix.arch }})
+    # When using self-hosted Windows runners, require both the self-hosted label and OS label.
+    runs-on: ${{ inputs.use_self_hosted_runners && fromJson('["self-hosted","Windows"]') || fromJson('["windows-latest"]') }}
+    environment: ${{ github.repository == 'bitbound/ControlR' && 'production' || 'development' }}
+    needs: [set-version]
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      matrix:
+        arch: [win-x86, win-x64]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          clean: true
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet
+
+      - name: Apply Customization
+        id: customize
+        if: inputs.customization_config_url != ''
+        shell: pwsh
+        run: ./.scripts/Invoke-Customize.ps1 -ConfigUrl '${{ inputs.customization_config_url }}' -Version '${{ needs.set-version.outputs.version }}'
+
+      - name: Set Default Branding
+        if: inputs.customization_config_url == ''
+        shell: pwsh
+        run: |
+          echo "BRAND_KEY=ControlR" >> $env:GITHUB_ENV
+          echo "UNIX_BRAND_KEY=controlr" >> $env:GITHUB_ENV
+
+      - name: Validate Brand Keys
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrEmpty($env:BRAND_KEY)) { throw "BRAND_KEY is empty" }
+          if ([string]::IsNullOrEmpty($env:UNIX_BRAND_KEY)) { throw "UNIX_BRAND_KEY is empty" }
+          Write-Host "BRAND_KEY=$env:BRAND_KEY  UNIX_BRAND_KEY=$env:UNIX_BRAND_KEY"
+
+      # ===== Build Windows =====
+      - name: Build DesktopClient (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          # Build DesktopClient
+          dotnet publish ControlR.DesktopClient\ -c Release -f net10.0-windows8.0 -r ${{ matrix.arch }} --self-contained -o ControlR.DesktopClient\bin\publish\${{ matrix.arch }}\ -p:Version=$env:VERSION -p:FileVersion=$env:VERSION
+
+      - name: Sign DesktopClient (${{ matrix.arch }})
+        uses: ./.github/actions/windows-code-sign
+        with:
+          file-patterns: |
+            ${{ github.workspace }}\ControlR.DesktopClient\bin\publish\${{ matrix.arch }}\*.exe
+            ${{ github.workspace }}\ControlR.DesktopClient\bin\publish\${{ matrix.arch }}\*.dll
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          azure-key-vault-uri: ${{ secrets.AZURE_KEY_VAULT_URI }}
+          azure-key-vault-certificate-name: ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }}
+          signing-description-url: ${{ vars.SIGNING_DESCRIPTION_URL }}
+
+      - name: Package and Prepare DesktopClient (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          # Create staging directory
+          $stagingDir = Join-Path $env:RUNNER_TEMP "staging-desktop/${{ matrix.arch }}"
+          New-Item -Path $stagingDir -ItemType Directory -Force | Out-Null
+
+          # Create ZIP
+          Compress-Archive -Path "ControlR.DesktopClient\bin\publish\${{ matrix.arch }}\*" -DestinationPath (Join-Path $stagingDir "$env:BRAND_KEY.DesktopClient.zip") -Force
+
+      - name: Azure Login For Agent Publish (${{ matrix.arch }})
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install AzureSignTool For Agent Publish (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          dotnet tool update --global AzureSignTool
+          if ($LASTEXITCODE -ne 0) {
+            dotnet tool install --global AzureSignTool
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
+
+      - name: Build Agent (${{ matrix.arch }})
+        shell: pwsh
+        env:
+          AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
+          AZURE_KEY_VAULT_CERTIFICATE_NAME: ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }}
+          SIGNING_DESCRIPTION_URL: ${{ vars.SIGNING_DESCRIPTION_URL }}
+          TIMESTAMP_URL: http://timestamp.digicert.com
+        run: |
+          $agentPublishDir = "ControlR.Agent\bin\publish\${{ matrix.arch }}\"
+          New-Item -Path $agentPublishDir -ItemType Directory -Force | Out-Null
+          New-Item -Path "ControlR.Web.Server\wwwroot\downloads\${{ matrix.arch }}" -ItemType Directory -Force | Out-Null
+          dotnet publish ControlR.Agent\ -c Release -r ${{ matrix.arch }} -o $agentPublishDir -p:PublishSingleFile=true -p:UseAppHost=true -p:Version=$env:VERSION -p:FileVersion=$env:VERSION -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:IncludeAppSettingsInSingleFile=true -p:DebugType=none
+
+      - name: Sign Agent (${{ matrix.arch }})
+        uses: ./.github/actions/windows-code-sign
+        env:
+          BRAND_KEY: ${{ env.BRAND_KEY }}
+        with:
+          file-patterns: ${{ github.workspace }}\ControlR.Agent\bin\publish\${{ matrix.arch }}\${{ env.BRAND_KEY }}.Agent.exe
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          azure-key-vault-uri: ${{ secrets.AZURE_KEY_VAULT_URI }}
+          azure-key-vault-certificate-name: ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }}
+          signing-description-url: ${{ vars.SIGNING_DESCRIPTION_URL }}
+
+      - name: Build Installer (${{ matrix.arch }})
+        shell: pwsh
+        env:
+          AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
+          AZURE_KEY_VAULT_CERTIFICATE_NAME: ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }}
+          SIGNING_DESCRIPTION_URL: ${{ vars.SIGNING_DESCRIPTION_URL }}
+          TIMESTAMP_URL: http://timestamp.digicert.com
+        run: |
+          dotnet publish ControlR.Agent.Installer\ -c Release -r ${{ matrix.arch }} --self-contained -o ControlR.Web.Server\wwwroot\downloads\${{ matrix.arch }}\ -p:PublishSingleFile=true -p:UseAppHost=true -p:EnableCompressionInSingleFile=true -p:Version=$env:VERSION -p:FileVersion=$env:VERSION -p:DebugType=none
+
+      - name: Sign Installer (${{ matrix.arch }})
+        uses: ./.github/actions/windows-code-sign
+        env:
+          BRAND_KEY: ${{ env.BRAND_KEY }}
+        with:
+          file-patterns: ${{ github.workspace }}\ControlR.Web.Server\wwwroot\downloads\${{ matrix.arch }}\${{ env.BRAND_KEY }}.Agent.Installer.exe
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          azure-key-vault-uri: ${{ secrets.AZURE_KEY_VAULT_URI }}
+          azure-key-vault-certificate-name: ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }}
+          signing-description-url: ${{ vars.SIGNING_DESCRIPTION_URL }}
+
+      - name: Create Bundle ZIP (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          $agentPublishDir = "ControlR.Agent\bin\publish\${{ matrix.arch }}\"
+          $bundleDir = Join-Path $env:RUNNER_TEMP "bundle/${{ matrix.arch }}"
+          $desktopDir = Join-Path $bundleDir "DesktopClient"
+          Remove-Item -Path $bundleDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -Path $desktopDir -ItemType Directory -Force | Out-Null
+
+          Copy-Item (Join-Path $agentPublishDir "$env:BRAND_KEY.Agent.exe") (Join-Path $bundleDir "$env:BRAND_KEY.Agent.exe") -Force
+          Copy-Item "ControlR.DesktopClient\bin\publish\${{ matrix.arch }}\*" $desktopDir -Recurse -Force
+
+          Compress-Archive -Path "$bundleDir\*" -DestinationPath "ControlR.Web.Server\wwwroot\downloads\${{ matrix.arch }}\$env:BRAND_KEY.Agent.bundle.zip" -Force
+
+      - name: Upload Downloads (${{ matrix.arch }})
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: Downloads-${{ matrix.arch }}
+          path: ControlR.Web.Server\wwwroot\downloads\${{ matrix.arch }}\
+          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+  build-linux-binaries:
+    name: Linux Build
+    runs-on: ${{ inputs.use_self_hosted_runners && fromJson('["self-hosted","Linux"]') || fromJson('["ubuntu-latest"]') }}
+    needs: [set-version]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          clean: true
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet
+
+      - name: Apply Customization
+        id: customize
+        if: inputs.customization_config_url != ''
+        shell: pwsh
+        run: ./.scripts/Invoke-Customize.ps1 -ConfigUrl '${{ inputs.customization_config_url }}' -Version '${{ needs.set-version.outputs.version }}'
+
+      - name: Set Default Branding
+        if: inputs.customization_config_url == ''
+        shell: pwsh
+        run: |
+          echo "BRAND_KEY=ControlR" >> $env:GITHUB_ENV
+          echo "UNIX_BRAND_KEY=controlr" >> $env:GITHUB_ENV
+
+      - name: Validate Brand Keys
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrEmpty($env:BRAND_KEY)) { throw "BRAND_KEY is empty" }
+          if ([string]::IsNullOrEmpty($env:UNIX_BRAND_KEY)) { throw "UNIX_BRAND_KEY is empty" }
+          Write-Host "BRAND_KEY=$env:BRAND_KEY  UNIX_BRAND_KEY=$env:UNIX_BRAND_KEY"
+
+      - name: Build DesktopClient (linux-x64)
+        run: |
+          # Build DesktopClient
+          dotnet publish ./ControlR.DesktopClient/ -c Release -f net10.0 -r linux-x64 --self-contained -o ./ControlR.DesktopClient/bin/publish/linux-x64/ -p:Version=$VERSION -p:FileVersion=$VERSION
+
+          # Create staging directory
+          mkdir -p "$RUNNER_TEMP/staging-desktop/linux-x64"
+
+          # Create ZIP
+          cd ./ControlR.DesktopClient/bin/publish/linux-x64
+          zip -r "$RUNNER_TEMP/staging-desktop/linux-x64/${BRAND_KEY}.DesktopClient.zip" .
+          cd ${{ github.workspace}}
+
+      - name: Build Agent (linux-x64)
+        run: |
+          mkdir -p "./ControlR.Agent/bin/publish/linux-x64"
+          mkdir -p "./ControlR.Web.Server/wwwroot/downloads/linux-x64"
+          dotnet publish ./ControlR.Agent/ -c Release -r linux-x64 -o ./ControlR.Agent/bin/publish/linux-x64/ -p:PublishSingleFile=true -p:UseAppHost=true -p:Version=$VERSION -p:FileVersion=$VERSION -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:IncludeAppSettingsInSingleFile=true -p:DebugType=none
+
+      - name: Build Installer (linux-x64)
+        run: |
+          dotnet publish ./ControlR.Agent.Installer/ -c Release -r linux-x64 --self-contained -o ./ControlR.Web.Server/wwwroot/downloads/linux-x64/ -p:PublishSingleFile=true -p:UseAppHost=true -p:EnableCompressionInSingleFile=true -p:Version=$VERSION -p:FileVersion=$VERSION -p:DebugType=none
+
+      - name: Create Bundle ZIP (linux-x64)
+        run: |
+          rm -rf "$RUNNER_TEMP/bundle/linux-x64"
+          mkdir -p "$RUNNER_TEMP/bundle/linux-x64/DesktopClient"
+          cp "./ControlR.Agent/bin/publish/linux-x64/${BRAND_KEY}.Agent" "$RUNNER_TEMP/bundle/linux-x64/${BRAND_KEY}.Agent"
+          cp -R ./ControlR.DesktopClient/bin/publish/linux-x64/. "$RUNNER_TEMP/bundle/linux-x64/DesktopClient/"
+
+          cd "$RUNNER_TEMP/bundle/linux-x64"
+          zip -r "${{ github.workspace }}/ControlR.Web.Server/wwwroot/downloads/linux-x64/${BRAND_KEY}.Agent.bundle.zip" .
+          cd "${{ github.workspace }}"
+
+      - name: Upload Downloads (linux-x64)
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: Downloads-linux-x64
+          path: ControlR.Web.Server/wwwroot/downloads/linux-x64/
+          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+  build-web-server:
+    name: Build Web Server
+    runs-on: ${{ inputs.use_self_hosted_runners && fromJson('["self-hosted","Windows"]') || fromJson('["ubuntu-latest"]') }}
+    needs:
+      [
+        build-windows-binaries,
+        build-linux-binaries,
+      ]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          clean: true
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet
+
+      - name: Apply Customization
+        id: customize
+        if: inputs.customization_config_url != ''
+        shell: pwsh
+        run: ./.scripts/Invoke-Customize.ps1 -ConfigUrl '${{ inputs.customization_config_url }}' -Version '${{ env.VERSION }}'
+
+      - name: Set Default Branding
+        if: inputs.customization_config_url == ''
+        shell: pwsh
+        run: |
+          echo "BRAND_KEY=ControlR" >> $env:GITHUB_ENV
+          echo "UNIX_BRAND_KEY=controlr" >> $env:GITHUB_ENV
+
+      - name: Validate Brand Keys
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrEmpty($env:BRAND_KEY)) { throw "BRAND_KEY is empty" }
+          if ([string]::IsNullOrEmpty($env:UNIX_BRAND_KEY)) { throw "UNIX_BRAND_KEY is empty" }
+          Write-Host "BRAND_KEY=$env:BRAND_KEY  UNIX_BRAND_KEY=$env:UNIX_BRAND_KEY"
+
+      - name: Download Runtime Artifacts (win-x86)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-win-x86
+          path: ControlR.Web.Server/wwwroot/downloads/win-x86/
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Download Runtime Artifacts (win-x64)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-win-x64
+          path: ControlR.Web.Server/wwwroot/downloads/win-x64/
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Download Runtime Artifacts (linux-x64)
+        uses: ./.github/actions/download-artifact
+        with:
+          name: Downloads-linux-x64
+          path: ControlR.Web.Server/wwwroot/downloads/linux-x64/
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Create Version.txt
+        shell: pwsh
+        run: |
+          Set-Content -Path "ControlR.Web.Server/wwwroot/downloads/Version.txt" -Value $env:VERSION -Force -Encoding UTF8
+
+      - name: Build Web Server
+        shell: pwsh
+        run: |
+          New-Item -Path "ControlR.Web.Server/bin/publish" -ItemType Directory -Force | Out-Null
+          dotnet publish ControlR.Web.Server/ -p:ExcludeApp_Data=true --runtime linux-x64 --configuration Release -p:Version=$env:VERSION -p:FileVersion=$env:VERSION --output ControlR.Web.Server/bin/publish --self-contained true
+
+      - name: Create Dockerfile
+        shell: pwsh
+        run: |
+          @"
+          FROM mcr.microsoft.com/dotnet/aspnet:10.0
+          RUN apt update
+          RUN apt -y install curl
+
+          USER `$APP_UID
+          WORKDIR /app
+          EXPOSE 8080
+          EXPOSE 8081
+
+          COPY . /app
+
+          ENTRYPOINT ["dotnet", "ControlR.Web.Server.dll"]
+
+          HEALTHCHECK \
+            CMD curl -f http://localhost:8080/health || exit 1
+          "@ | Set-Content -Path "ControlR.Web.Server/bin/publish/Dockerfile" -Encoding UTF8
+
+      - name: Verify Download Artifacts
+        shell: pwsh
+        run: |
+          $TestPaths = @(
+            "ControlR.Web.Server/bin/publish/wwwroot/downloads/Version.txt",
+            "ControlR.Web.Server/bin/publish/wwwroot/downloads/win-x86/$env:BRAND_KEY.Agent.Installer.exe",
+            "ControlR.Web.Server/bin/publish/wwwroot/downloads/win-x64/$env:BRAND_KEY.Agent.Installer.exe",
+            "ControlR.Web.Server/bin/publish/wwwroot/downloads/win-x86/$env:BRAND_KEY.Agent.bundle.zip",
+            "ControlR.Web.Server/bin/publish/wwwroot/downloads/win-x64/$env:BRAND_KEY.Agent.bundle.zip",
+            "ControlR.Web.Server/bin/publish/wwwroot/downloads/linux-x64/$env:BRAND_KEY.Agent.Installer",
+            "ControlR.Web.Server/bin/publish/wwwroot/downloads/linux-x64/$env:BRAND_KEY.Agent.bundle.zip",
+            "ControlR.Web.Server/bin/publish/Dockerfile"
+          )
+          foreach ($TestPath in $TestPaths) {
+            if (!(Test-Path $TestPath)) {
+              Write-Error "$TestPath not found."
+              exit 1
+            }
+          }
+
+      - name: Upload Server
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: Server
+          path: ControlR.Web.Server/bin/publish
+          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Upload docker-compose
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: DockerCompose
+          path: docker-compose/docker-compose.yml
+          retention-days: ${{ env.RETENTION_DAYS_ARTIFACTS }}
+          artifact-host: ${{ inputs.use_local_storage && vars.ARTIFACT_HOST || '' }}
+          artifact-base-path: ${{ inputs.use_local_storage && vars.ARTIFACT_BASE_PATH || '' }}
+
+      - name: Build Completed
+        shell: pwsh
+        env:
+          VERSION: ${{ env.VERSION }}
+        run: |
+          echo "## Build Summary" >> $env:GITHUB_STEP_SUMMARY
+          echo "**Version:** v${{ env.VERSION }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "**Git Ref:** ${{ github.ref }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "**Use Self-Hosted Runners:** ${{ inputs.use_self_hosted_runners }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "**Use Local Storage for Artifacts:** ${{ inputs.use_local_storage }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "**Customization Config URL:** ${{ inputs.customization_config_url }}" >> $env:GITHUB_STEP_SUMMARY
+          echo "**Pre-release:** ${{ inputs.prerelease }}" >> $env:GITHUB_STEP_SUMMARY
